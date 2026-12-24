@@ -1,16 +1,59 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>共同空档查找器 · CommonSlot</title><link rel="stylesheet" href="/style.css"><script defer src="/schedule.js"></script></head>
-<body><main><header><span class="brand">CommonSlot</span><h1>共同空档查找器</h1></header>
-<form id="query" method="post" action="/">
-<div class="settings"><label>活动日期<input name="day" type="date" required value="$day"></label>
-<label>查询起点<input name="start" required value="$start"></label><label>查询终点<input name="end" required value="$end"></label>
-<label>时长（分钟）<input name="duration" type="number" min="1" max="1440" required value="$duration"></label>
-<button class="primary">查找空档</button></div>
-<div class="columns"><section><div class="heading"><h2>参与人员</h2><button hidden type="button" id="bulk">批量粘贴</button></div>
-<div id="members"></div><button id="add" type="button" hidden>＋ 添加成员</button>
-<div id="raw"><label for="people">每人一行：姓名 | 忙碌时段</label><small>时段用空格分隔。仅填写姓名和 | 表示确认全天有空。</small><textarea name="people" id="people" rows="7">$people</textarea></div>
-<p id="feedback" role="alert"></p></section>
-<section><div id="stale" hidden>日程已更改，请点击「查找空档」更新结果。</div><div id="results">$result</div></section></div></form>
-<dialog id="editor"><form method="dialog"><h2 id="dialog-title"></h2><div id="entry"></div><p role="alert" id="dialog-error"></p><div class="actions"><button type="button" id="cancel">取消</button><button class="primary">保存</button></div></form></dialog>
-<div id="data" hidden data-state="$state"></div></main></body></html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>共同空档查找器 · CommonSlot</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/schedule.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="identity"><i class="logo" aria-hidden="true"></i>
+        <strong>CommonSlot</strong><h1>共同空档查找器</h1>
+      </div>
+      <div class="tools" id="files" hidden>
+        <input type="file" id="upload" accept=".txt,text/plain" hidden>
+        <button type="button" id="import">导入日程</button>
+        <button type="button" id="export">导出日程</button>
+      </div>
+    </header>
+    <form id="query" method="post" action="/">
+      <div class="settings">
+        <label>活动日期<input name="day" type="date" required value="$day"></label>
+        <label>查询起点<input name="start" required value="$start" placeholder="09:00"></label>
+        <label>查询终点<input name="end" required value="$end" placeholder="18:00"></label>
+        <label>时长（分钟）<input name="duration" type="number" min="1" max="1440" required value="$duration"></label>
+        <button class="primary">查找空档</button>
+      </div>
+      <div class="columns">
+        <section>
+          <div class="heading"><h2>参与人员</h2><button hidden type="button" id="bulk">批量粘贴</button></div>
+          <div id="members"></div>
+          <button id="add" type="button" hidden>＋ 添加成员</button>
+          <div id="raw">
+            <label for="people">每人一行：姓名 | 忙碌时段</label>
+            <small>时段用空格分隔。仅填写姓名和 | 表示确认全天有空。</small>
+            <textarea name="people" id="people" rows="7">$people</textarea>
+          </div>
+          <p id="feedback" role="alert"></p>
+        </section>
+        <section>
+          <div id="stale" hidden>日程已更改，请点击「查找空档」更新结果。</div>
+          <div id="results">$result</div>
+        </section>
+      </div>
+    </form>
+    <dialog id="editor" aria-labelledby="dialog-title">
+      <form method="dialog">
+        <h2 id="dialog-title"></h2>
+        <div id="entry"></div>
+        <p role="alert" id="dialog-error"></p>
+        <div class="actions"><button type="button" id="cancel">取消</button><button class="primary">保存</button></div>
+      </form>
+    </dialog>
+    <div id="data" hidden data-state="$state"></div>
+  </main>
+</body>
+</html>

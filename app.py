@@ -9,11 +9,44 @@ from string import Template
 from urllib.parse import parse_qs
 import webbrowser
 
-from planner import best_starts, clock, minute, parse_people
+from planner import best_starts, clock, longest_common_gap, minute, parse_people
 
 ROOT = Path(__file__).resolve().parent
 PAGE = Template((ROOT / "page.html").read_text(encoding="utf-8"))
 DEMO = (ROOT / "examples/demo.txt").read_text(encoding="utf-8").strip()
+
+
+def render_results(people, start, end, duration, options):
+    count = len(options[0].names) if options else 0
+    title = "全员可参加" if count == len(people) else "最多可到场"
+    if not count:
+        title = "无人能全程参加"
+    rows = [f'<h2>{title} · {count}/{len(people)}</h2>']
+    if count < len(people):
+        gap = longest_common_gap(people, start, end)
+        if gap:
+            a, b = gap
+            rows.append(
+                f'<div class="alternative"><span>全员最长可约 <b>{b-a} 分钟</b>'
+                f'　{clock(a)}–{clock(b)}</span>'
+                f'<button type="button" id="shorten" data-duration="{b-a}">'
+                f'改为 {b-a} 分钟</button></div>')
+        else:
+            rows.append('<p class="alternative">此范围内没有全员空档，请扩大查询范围或另选日期。</p>')
+    if options:
+        rows.append('<div class="choices">')
+        for opt in options:
+            starts = f"{clock(opt.first)} 开始"
+            if opt.first != opt.last:
+                starts = f"可在 {clock(opt.first)} 至 {clock(opt.last)} 之间开始"
+            rows.append(
+                f'<button type="button" class="option" data-first="{opt.first}" '
+                f'data-last="{opt.last}"><strong>{starts}</strong>'
+                f'<span class="example">选 {clock(opt.first)} 开始，{clock(opt.first + duration)} 结束</span>'
+                f'<span>可全程参加：{escape("、".join(opt.names))}</span></button>')
+        rows.append('</div>')
+    rows.append('<div id="overview" class="overview"></div>')
+    return "".join(rows)
 
 
 def render(form):
@@ -22,36 +55,24 @@ def render(form):
     fields.update({k: form[k] for k in fields if k in form})
     state = {}
     try:
-        day = date.fromisoformat(fields["day"])
         people = parse_people(fields["people"])
-        if not fields["duration"].isascii() or not fields["duration"].isdigit():
-            raise ValueError("活动时长请填写整数分钟。")
-        duration = int(fields["duration"])
-        options = best_starts(people, minute(fields["start"]), minute(fields["end"]), duration)
-        state = dict(people=list(people.items()), start=minute(fields["start"]), end=minute(fields["end"]), duration=duration)
-        count = len(options[0].names) if options else 0
-        title = "全员可参加" if count == len(people) else ("最多可到场" if count else "无人能全程参加")
-        info = f"{day.isoformat()} · {duration} 分钟 · {len(people)} 位参与者"
-        rows = []
-        for opt in options:
-            starts = f"{clock(opt.first)} 开始"
-            if opt.first != opt.last:
-                starts = f"可在 {clock(opt.first)} 至 {clock(opt.last)} 之间开始"
-            rows.append(
-                f'<button type="button" class="option" data-first="{opt.first}">'
-                f'<strong>{starts}</strong>'
-                f'<span>选 {clock(opt.first)} 开始，{clock(opt.first + duration)} 结束</span>'
-                f'<span>可全程参加：{escape("、".join(opt.names))}</span></button>')
-        result = (f'<div class="meta">{info}</div><h2>{title} · {count}/{len(people)}</h2>'
-                  + ("".join(rows) or "<p>可缩短活动时长，或扩大查询范围后重试。</p>")
-                  + '<div id="overview" class="overview"></div>')
+        state["people"] = list(people.items())
+        try:
+            day = date.fromisoformat(fields["day"])
+        except ValueError as exc:
+            raise ValueError("请填写有效日期，格式为 YYYY-MM-DD。") from exc
+        start, end = minute(fields["start"]), minute(fields["end"])
+        value = fields["duration"]
+        if not (value.isascii() and value.isdigit() and len(value) <= 4):
+            raise ValueError("活动时长请填写 1 至 1440 之间的整数分钟。")
+        duration = int(value)
+        options = best_starts(people, start, end, duration)
+        state.update(start=start, end=end, duration=duration, day=day.isoformat())
+        result = render_results(people, start, end, duration, options)
     except ValueError as exc:
-        message = str(exc)
-        if message.startswith("Invalid isoformat"):
-            message = "日期格式应为 YYYY-MM-DD。"
-        result = f'<h2>请检查输入</h2><p role="alert">{escape(message)}</p>'
-    return PAGE.substitute(**{k: escape(v, quote=True) for k, v in fields.items()}, result=result,
-                           state=escape(json.dumps(state, ensure_ascii=False), quote=True))
+        result = f'<h2>请检查输入</h2><p role="alert">{escape(str(exc))}</p>'
+    return PAGE.substitute(**{k: escape(v, quote=True) for k, v in fields.items()},
+                           result=result, state=escape(json.dumps(state, ensure_ascii=False)))
 
 
 class Handler(BaseHTTPRequestHandler):

@@ -51,7 +51,8 @@ function dirty() {
     byId("results").hidden = true;
     byId("feedback").textContent = "";
 }
-query.addEventListener("input", dirty);
+query.querySelector(".settings").addEventListener("input", dirty);
+raw.addEventListener("input", dirty);
 function edited() {
     dirty();
     showMembers();
@@ -102,48 +103,99 @@ function showMembers() {
         list.append(row);
     }
 }
-function serialize(showPending = false) {
-    return members.map(m => m.name + " | " + (showPending && !m.free && !m.slots.length ? "待填写" : m.slots.map(pair => pair.join("-")).join(" "))).join("\n");
+function serialize() {
+    return members.map(member => {
+        const slots = member.slots.map(pair => pair.join("-")).join(" ");
+        return member.name + " | " + (member.free ? "" : slots || "待填写");
+    }).join("\n");
 }
+
+function ready() {
+    const missing = members.filter(m => !m.slots.length && !m.free);
+    if (members.length && !missing.length) return true;
+    byId("feedback").textContent = missing.length
+        ? "请补充日程或确认全天有空：" + missing.map(m => m.name).join("、")
+        : "请添加一位成员。";
+    return false;
+}
+
+function bulkEditor(text) {
+    const prompt = "每人一行，格式为 姓名 | 09:00-10:00。只写姓名和 | 表示全天有空。保存会替换全部成员。";
+    ask("预览并替换日程", [[prompt, "textarea", text]], value => {
+        if (!value) return "请填写日程。";
+        if (!query.checkValidity()) return "请先取消并检查活动日期与时长。";
+        raw.value = value;
+        useRaw = true;
+        query.requestSubmit();
+    });
+}
+
 let useRaw = !state.people;
 if (!useRaw) {
     byId("raw").hidden = true;
     byId("bulk").hidden = false;
     byId("add").hidden = false;
     byId("add").onclick = () => editName(null);
-    byId("bulk").onclick = () => ask("批量粘贴并查询", [["仅写「姓名 |」即确认该人全天有空。保存将替换当前人员。", "textarea", serialize(true)]], text => {
-        if (!query.reportValidity()) return "请先取消并检查活动日期与时长。";
-        raw.value = text;
-        useRaw = true;
-        query.requestSubmit();
-    });
+    byId("bulk").onclick = () => bulkEditor(serialize());
     showMembers();
 }
 query.addEventListener("submit", event => {
     if (useRaw) return;
-    const missing = members.filter(m => !m.slots.length && !m.free);
-    if (!members.length || missing.length) {
-        event.preventDefault();
-        byId("feedback").textContent = missing.length ? "请补充日程或确认全天有空：" + missing.map(m => m.name).join("、") : "请添加一位成员。";
-        return;
-    }
+    if (!ready()) return event.preventDefault();
     raw.value = serialize();
 });
+
+byId("files").hidden = false;
+const upload = byId("upload");
+byId("import").onclick = () => upload.click();
+upload.onchange = async () => {
+    const file = upload.files[0];
+    if (!file) return;
+    upload.value = "";
+    try {
+        if (file.size > 60000) throw new Error("请使用 60 KB 以内的日程文本。");
+        const data = new TextDecoder("utf-8", {fatal: true}).decode(await file.arrayBuffer());
+        bulkEditor(data);
+    } catch (error) {
+        byId("feedback").textContent = file.size > 60000 ? error.message : "请使用 UTF-8 编码的文本文件。";
+    }
+};
+byId("export").onclick = () => {
+    if (!useRaw && !ready()) return;
+    const text = useRaw ? raw.value : serialize();
+    const blob = new Blob([text], {type: "text/plain;charset=utf-8"});
+    const link = element("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "CommonSlot-" + query.elements.day.value + ".txt";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+};
+const shorten = byId("shorten");
+if (shorten) shorten.onclick = () => {
+    query.elements.duration.value = shorten.dataset.duration;
+    query.requestSubmit();
+};
+
 function drawOverview(start) {
     const box = byId("overview");
     if (!box) return;
-    box.replaceChildren(element("h3", "人员时间轴"));
+    const chart = element("div", undefined, "chart");
+    const previous = box.querySelector(".chart");
+    if (previous) previous.replaceWith(chart);
+    else box.prepend(chart);
     const legend = element("div", undefined, "legend");
     for (const [cls, text] of [["busy","忙碌"],["meeting","所选会议"],["overlap","冲突"]]) {
         const item = element("span");
         item.append(element("i", undefined, "swatch "+cls),text);
         legend.append(item);
     }
-    box.append(legend);
-    if (start !== null) box.append(element("small", "所选会议　"+clock(start)+"–"+clock(start+state.duration)));
+    const heading = element("div", undefined, "heading");
+    heading.append(element("h3", "人员时间轴"), legend);
+    chart.append(heading);
+
     const axis = element("div", undefined, "axis");
     axis.append(element("span",clock(state.start)),element("span",clock(Math.floor((state.start+state.end)/2))),element("span",clock(state.end)));
-    box.append(axis);
+    chart.append(axis);
     const length = state.end - state.start;
     function bar(track, a, b, cls) {
         a = Math.max(a,state.start);
@@ -173,15 +225,69 @@ function drawOverview(start) {
         }
         const line = element("div", undefined, "person-line");
         line.append(element("strong",name));
-        if (start !== null) line.append(element("span", conflicts.length ? "冲突 "+conflicts.map(([a,b])=>clock(a)+"–"+clock(b)).join("、") : "可全程参加",conflicts.length ? "pending" : "muted"));
-        box.append(line, track);
+        if (start !== null) {
+            const ranges = conflicts.map(([a, b]) => clock(a) + "–" + clock(b));
+            const label = ranges.length ? "冲突 " + ranges.join("、") : "可全程参加";
+            line.append(element("span", label, ranges.length ? "pending" : "muted"));
+        }
+        chart.append(line, track);
     }
 }
 const options = [...document.querySelectorAll(".option")];
 function select(option) {
-    for (const item of options) item.setAttribute("aria-pressed", String(item === option));
-    drawOverview(option ? Number(option.dataset.first) : null);
+    for (const item of options) {
+        item.setAttribute("aria-pressed", String(item === option));
+    }
+    if (!option) return drawOverview(null);
+    const first = Number(option.dataset.first);
+    const last = Number(option.dataset.last);
+    const selected = Number(option.dataset.selected ?? first);
+    const invite = element("div", undefined, "invite");
+    const summary = element("div", undefined, "heading");
+    const times = element("strong");
+    const timeBlock = element("div");
+    timeBlock.append(element("small", state.day + " · " + state.duration + " 分钟"), times);
+    const notice = element("small");
+    notice.setAttribute("role", "status");
+    const copy = button("复制会议通知", async () => {
+        const text = "小组讨论｜" + state.day + " " + times.textContent + "（" + state.duration + " 分钟）";
+        try {
+            await navigator.clipboard.writeText(text);
+            notice.textContent = "已复制会议日期与时间";
+        } catch {
+            notice.textContent = "请手动复制：" + text;
+        }
+    });
+    summary.append(timeBlock, copy);
+    invite.append(summary, notice);
+    function update(start) {
+        option.dataset.selected = start;
+        times.textContent = clock(start) + "–" + clock(start + state.duration);
+        option.querySelector(".example").textContent =
+            "选 " + clock(start) + " 开始，" + clock(start + state.duration) + " 结束";
+        notice.textContent = "";
+        drawOverview(start);
+        if (!invite.isConnected) {
+            byId("overview").querySelector(".invite")?.remove();
+            byId("overview").append(invite);
+        }
+    }
+    if (last > first) {
+        const slider = element("input");
+        slider.type = "range";
+        slider.min = first;
+        slider.max = last;
+        slider.value = selected;
+        slider.setAttribute("aria-label", "调整会议开始时间");
+        slider.setAttribute("aria-valuetext", clock(selected));
+        slider.oninput = () => {
+            const start = Number(slider.value);
+            slider.setAttribute("aria-valuetext", clock(start));
+            update(start);
+        };
+        invite.append(slider, element("small", "拖动或用方向键调整开始时间，每次 1 分钟。"));
+    }
+    update(selected);
 }
 for (const option of options) option.onclick = () => select(option);
 if (state.people) select(options[0]);
-

@@ -2,7 +2,7 @@ import random
 import unittest
 
 from app import DEMO, render
-from planner import Option, best_starts, minute, parse_people
+from planner import Option, best_starts, longest_common_gap, minute, parse_people
 
 
 class PlannerTest(unittest.TestCase):
@@ -53,6 +53,27 @@ class PlannerTest(unittest.TestCase):
         self.assertIn("可全程参加：小周、小陈", page)
         self.assertIn("可在 15:00 至 16:00 之间开始", page)
 
+    def test_shorter_meeting(self):
+        people = parse_people(DEMO)
+        self.assertEqual(longest_common_gap(people, 540, 1080), (690, 810))
+        self.assertIn('data-duration="120"', render({"duration": "150"}))
+        self.assertNotIn('id="shorten"', render({"duration": "120"}))
+
+    def test_no_common_gap(self):
+        self.assertIsNone(longest_common_gap({"甲": [(0, 3)], "乙": [(3, 5)]}, 0, 5))
+        page = render({"people": "甲 | 00:00-24:00"})
+        self.assertIn("没有全员空档", page)
+        self.assertNotIn('id="shorten"', page)
+
+    def test_first_longest_gap(self):
+        self.assertEqual(longest_common_gap({"甲": [(10, 15)]}, 5, 20), (5, 10))
+
+    def test_pasted_time_formats(self):
+        raw = "\ufeff甲 ｜ 9：30 至 10:00；12:00 – 13:00\n乙 |"
+        self.assertEqual(parse_people(raw), {"甲": [(570, 600), (720, 780)], "乙": []})
+        with self.assertRaises(ValueError):
+            parse_people("甲 | ，")
+
     def test_against_brute_force(self):
         rng = random.Random(2026)
         for case in range(1000):
@@ -64,6 +85,17 @@ class PlannerTest(unittest.TestCase):
                     busy.append((a, a + rng.randint(1, 12)))
                 people[str(i)] = busy
             d = rng.randint(1, 25)
+            # Independent minute grid for the longest all-member window.
+            longest = 0
+            run = 0
+            expected_gap = None
+            for t in range(3, 30):
+                occupied = any(a <= t < b for busy in people.values() for a, b in busy)
+                run = 0 if occupied else run + 1
+                if run > longest:
+                    longest = run
+                    expected_gap = (t + 1 - run, t + 1)
+            self.assertEqual(longest_common_gap(people, 3, 30), expected_gap)
             candidates = {}
             for t in range(3, 30-d+1):
                 candidates[t] = tuple(name for name, busy in people.items()

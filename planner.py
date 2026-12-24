@@ -17,7 +17,7 @@ def clock(value):
 
 def parse_people(raw):
     people = {}
-    for number, line in enumerate(raw.splitlines(), 1):
+    for number, line in enumerate(raw.removeprefix("\ufeff").splitlines(), 1):
         if not line.strip():
             continue
         name, sep, times = line.replace("｜", "|").partition("|")
@@ -25,16 +25,22 @@ def parse_people(raw):
         if not name or not sep or name in people:
             raise ValueError(f"第 {number} 行需要唯一姓名和分隔符 |。")
         busy = []
-        for token in re.split(r"[,，、\s]+", times.strip()):
+        times = re.sub(r"\s*[-–—~～至]\s*", "-", times.replace("：", ":"))
+        for token in re.split(r"[,，、;；\s]+", times.strip()):
             if not token:
                 continue
             start, dash, end = token.partition("-")
             if not dash:
                 raise ValueError(f"第 {number} 行的忙碌时段缺少连字符 -。")
-            a, b = minute(start), minute(end)
+            try:
+                a, b = minute(start), minute(end)
+            except ValueError as exc:
+                raise ValueError(f"第 {number} 行：{exc}") from exc
             if a >= b:
                 raise ValueError(f"第 {number} 行的结束时间应晚于开始时间。")
             busy.append((a, b))
+        if times.strip() and not busy:
+            raise ValueError(f"第 {number} 行缺少有效时段。")
         people[name] = busy
     if not people:
         raise ValueError("请至少填写一位参与者。")
@@ -54,6 +60,13 @@ def free_gaps(busy, start, end):
         cursor = max(cursor, b)
     if cursor < end:
         yield cursor, end
+
+
+def longest_common_gap(people, start, end):
+    """The complement of everyone's combined busy time, earliest on ties."""
+    intervals = (pair for busy in people.values() for pair in busy)
+    return max(free_gaps(intervals, start, end),
+               key=lambda pair: pair[1] - pair[0], default=None)
 
 
 @dataclass(frozen=True)
@@ -77,15 +90,17 @@ def best_starts(people, start, end, duration):
                 removals[b - duration + 1].append(name)
 
     points = sorted(additions.keys() | removals.keys())
+    # Count first so we only copy and sort rosters for actual winners.
+    best = count = 0
+    for t in points:
+        count += len(additions.get(t, ())) - len(removals.get(t, ()))
+        best = max(best, count)
+
     active = set()
-    best = 0
     result = []
     for t, following in zip(points, points[1:]):
         active.difference_update(removals.get(t, ()))
         active.update(additions.get(t, ()))
-        if len(active) > best:
-            best = len(active)
-            result.clear()
         if best and len(active) == best:
             result.append(Option(t, following - 1, tuple(sorted(active))))
     return result
